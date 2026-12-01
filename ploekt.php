@@ -1,105 +1,150 @@
+
 <?php
-interface sqlinterface {
-    public function FindAll($tabelka);
-    public function Find($tabelka, $id);
-    public function ReadOne($tabelka, $id);
-    public function ReadFirstTen($tabelka);
+
+interface DatabaseActions {
+    public function getAll($table);
+    public function getById($table, $id);
+    public function getSingle($table, $id);
+    public function getTen($table);
 }
 
-abstract class database {
-    protected $connection;
+abstract class DbConnection {
+    protected $conn;
 
-    public function connect() {
-        $this->connection = mysqli_connect("localhost", "root", "", "kamil");
-        return $this->connection;
+    public function connectToDatabase() {
+        $this->conn = mysqli_connect("localhost", "root", "", "kamil");
+        return $this->conn;
     }
 
-    abstract public function createDatabase($name);
-    abstract public function createTable($sql);
-    abstract public function readTable($tabelka);
-    abstract public function updateTable($sql, $abram);
-    abstract public function deleteTable($tabelka);
+    abstract public function makeDatabase($databaseName);
+    abstract public function makeTable($query);
+    abstract public function showTable($table);
+    abstract public function changeData($query, $values);
+    abstract public function removeTable($table);
 }
 
-class mysqldb extends database implements sqlinterface {
+class MyDatabase extends DbConnection implements DatabaseActions {
 
-    public function createDatabase($name) {
-        return mysqli_query($this->connection, "CREATE DATABASE IF NOT EXISTS $name");
+    public function makeDatabase($databaseName) {
+        return mysqli_query(
+            $this->conn,
+            "CREATE DATABASE IF NOT EXISTS `$databaseName`"
+        );
     }
 
-    public function createTable($sql) {
-        return mysqli_query($this->connection, $sql);
+    public function makeTable($query) {
+        return mysqli_query($this->conn, $query);
     }
 
-    public function readTable($tabelka) {
-        return mysqli_query($this->connection, "SELECT * FROM $tabelka");
+    public function showTable($table) {
+        return mysqli_query($this->conn, "SELECT * FROM `$table`");
     }
 
-    public function updateTable($sql, $abram) {
-        $stmt = mysqli_prepare($this->connection, $sql);
-        mysqli_stmt_bind_param($stmt, 'is', ...$abram);
-        return mysqli_stmt_execute($stmt);
+    public function changeData($query, $values) {
+        $statement = mysqli_prepare($this->conn, $query);
+
+        if (!$statement) {
+            return false;
+        }
+
+        mysqli_stmt_bind_param($statement, 'is', ...$values);
+        return mysqli_stmt_execute($statement);
     }
 
-    public function deleteTable($tabelka) {
-        return mysqli_query($this->connection, "DROP TABLE $tabelka");
+    public function removeTable($table) {
+        return mysqli_query($this->conn, "DROP TABLE `$table`");
     }
 
-    public function FindAll($tabelka) {
-        return $this->readTable($tabelka);
+    public function getAll($table) {
+        return $this->showTable($table);
     }
 
-    public function Find($tabelka, $id) {
-        $stmt = mysqli_prepare($this->connection, "SELECT * FROM $tabelka WHERE id = ?");
-        mysqli_stmt_bind_param($stmt, "i", $id);
-        mysqli_stmt_execute($stmt);
-        return mysqli_stmt_get_result($stmt);
+    public function getById($table, $id) {
+        $statement = mysqli_prepare(
+            $this->conn,
+            "SELECT * FROM `$table` WHERE id = ?"
+        );
+
+        mysqli_stmt_bind_param($statement, "i", $id);
+        mysqli_stmt_execute($statement);
+
+        return mysqli_stmt_get_result($statement);
     }
 
-    public function ReadOne($tabelka, $id) {
-        return mysqli_fetch_assoc($this->Find($tabelka, $id));
+    public function getSingle($table, $id) {
+        $data = $this->getById($table, $id);
+        return mysqli_fetch_assoc($data);
     }
 
-    public function ReadFirstTen($tabelka) {
-        return mysqli_query($this->connection, "SELECT * FROM $tabelka LIMIT 10");
+    public function getTen($table) {
+        return mysqli_query(
+            $this->conn,
+            "SELECT * FROM `$table` LIMIT 10"
+        );
     }
 }
-class TextDatabase {
-    public function test($result, $name) {
-        echo $result ? "[OK] $name<br>" : "[BLAD] $name<br>";
+
+class ResultChecker {
+
+    public function display($status, $description) {
+        if ($status) {
+            echo "[OK] " . $description . "<br>";
+        } else {
+            echo "[BLAD] " . $description . "<br>";
+        }
     }
 }
 
-$db = new mysqldb();
-$test = new TextDatabase();
 
-$db->connect();
-$test->test($db->connect(), "Polaczenie");
+$database = new MyDatabase();
+$checker = new ResultChecker();
 
-$db->createDatabase("kamil");
+$connection = $database->connectToDatabase();
+$checker->display($connection, "Polaczenie");
 
-mysqli_select_db($db->connect(), "kamil");
+$database->makeDatabase("kamil");
 
-$db->createTable("CREATE TABLE IF NOT EXISTS users (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(100),
-    email VARCHAR(100)
-)");
+mysqli_select_db($connection, "kamil");
 
-$test->test($db->updateTable(
-    "INSERT INTO users (name, email) VALUES (?, ?)",
-    ["Kowalenko", "kowalenko@test.pl"]
-), "Dodawanie");
+$database->makeTable("
+    CREATE TABLE IF NOT EXISTS users (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(100),
+        email VARCHAR(100)
+    )
+");
 
-$test->test($db->FindAll("users"), "FindAll");
-$test->test($db->Find("users", 1), "Find");
-$test->test($db->ReadOne("users", 1), "ReadOne");
-$test->test($db->ReadFirstTen("users"), "ReadFirstTen");
 
-$test->test($db->updateTable(
-    "UPDATE users SET name = ? WHERE id = ?",
-    ["Kopytko", 1]
-), "Aktualizacja");
 
-$test->test($db->readTable("users"), "Odczyt");
-// $test->test($db->deleteTable("users"), "Usuwanie");
+$checker->display(
+    $database->changeData(
+        "INSERT INTO users (name, email) VALUES (?, ?)",
+        ["Kowalenko", "kowalenko@test.pl"]
+    ),
+    "Dodawanie"
+);
+
+
+$checker->display($database->getAll("users"), "FindAll");
+
+$checker->display($database->getById("users", 1), "Find");
+
+$checker->display($database->getSingle("users", 1), "ReadOne");
+
+$checker->display($database->getTen("users"), "ReadFirstTen");
+
+
+
+$checker->display(
+    $database->changeData(
+        "UPDATE users SET name = ? WHERE id = ?",
+        ["Kopytko", 1]
+    ),
+    "Aktualizacja"
+);
+
+
+
+$checker->display($database->showTable("users"), "Odczyt");
+
+?>
